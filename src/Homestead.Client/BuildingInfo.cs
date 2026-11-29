@@ -49,8 +49,8 @@ public sealed partial class BuildingInfo : IDisposable
 
     private int _demolishImage;
 
-    /// <summary>Stop work (house), go on (hand), the highest priority and the same given (<c>buildingInfo</c> in <c>ui.json</c>);
-    /// the work area's own rings come from <see cref="LoadWorkAreaIcon"/>.</summary>
+    /// <summary>Stop work (house), go on (hand), the highest priority, the same given and the work area's rings,
+    /// all GUI images of file 03 (<c>buildingInfo</c> in <c>ui.json</c>).</summary>
     private Texture2D? _pauseIcon, _pausedIcon, _priorityIcon, _priorityOnIcon, _workAreaIcon;
 
     private readonly int[] _headImages;
@@ -65,10 +65,10 @@ public sealed partial class BuildingInfo : IDisposable
         foreach (var state in ui.Status)
             _states.Add((state.Contains, state.State));
         _demolishImage = ui.BuildingInfo.Demolish;
-        _headImages = [ui.BuildingInfo.Pause, ui.BuildingInfo.Paused, ui.BuildingInfo.Priority, ui.BuildingInfo.PriorityOn];
+        _headImages = [ui.BuildingInfo.Pause, ui.BuildingInfo.Paused, ui.BuildingInfo.Priority, ui.BuildingInfo.PriorityOn, ui.BuildingInfo.WorkArea];
     }
 
-    /// <summary>Loads the tear-down icon (once; the same for every people).</summary>
+    /// <summary>Loads the panel's icon textures from file 03's GUI images (once; the same for every people).</summary>
     public void LoadIcons(GraphicsDevice device, GfxDirectory gfx, UiLayout ui)
     {
         if (_demolishIcon is not null)
@@ -84,8 +84,7 @@ public sealed partial class BuildingInfo : IDisposable
             texture.SetData(image.Pixels);
             return texture;
         }).ToArray();
-        (_pauseIcon, _pausedIcon, _priorityIcon, _priorityOnIcon) = (head[0], head[1], head[2], head[3]);
-        _workAreaIcon = LoadWorkAreaIcon(device);
+        (_pauseIcon, _pausedIcon, _priorityIcon, _priorityOnIcon, _workAreaIcon) = (head[0], head[1], head[2], head[3], head[4]);
         LoadMarketIcons(device, gui, ui);
         LoadDockyardIcons(device, gfx, gui, ui);
         LoadWarWorksIcons(device, gfx, ui);
@@ -247,6 +246,24 @@ public sealed partial class BuildingInfo : IDisposable
     public bool PriorityAt(Vector2 screen, int height, Building building, int ownPlayer) =>
         building.Player == ownPlayer && _confirming != building && OffersPriority(building) && PriorityButton(height).Contains(screen);
 
+    /// <summary>
+    /// One of the header icons by name ("demolish", "pause", "priority", "workArea") in panel space, when this
+    /// building draws it; capture runs rest the mouse there (<c>HOMESTEAD_CAPTURE_TOOLTIP</c>).
+    /// </summary>
+    public Rectangle? HeaderButton(string name, World world, Building building, int ownPlayer)
+    {
+        if (building.Player != ownPlayer || _confirming == building)
+            return null;
+        return name switch
+        {
+            "demolish" => DemolishButton(0),
+            "pause" => OffersPause(world, building) ? PauseButton(0) : null,
+            "priority" => OffersPriority(building) ? PriorityButton(0) : null,
+            "workArea" => OffersWorkArea(building) ? WorkAreaButton(0) : null,
+            _ => null,
+        };
+    }
+
     // Plain "Ja"/"Nein" at the bottom corners, as in "Spiel beenden" (SystemMenu).
     private Rectangle YesButton(int height) => new(Left, Bottom - 28, 70, 24);
 
@@ -356,7 +373,6 @@ public sealed partial class BuildingInfo : IDisposable
             if (AimsWorkCenter(building))
                 PanelUi.Frame(batch, pixel, WorkAreaButton(height), Color.White, 2);
         }
-        DrawHint(batch, font, world, building, cursor);
         if (OffersGarrison(building))
             DrawGarrison(batch, pixel, height, font, settlers, people, world, building, cursor);
         if (OffersStorehouse(building))
@@ -519,16 +535,16 @@ public sealed partial class BuildingInfo : IDisposable
             PanelUi.HoverOverlay(batch, pixel, rect);
     }
 
-    /// <summary>What the icon at the top under the mouse does, over the icons (as in the original).</summary>
-    private void DrawHint(SpriteBatch batch, UiFont font, World world, Building building, Vector2 cursor)
+    /// <summary>What the icon at the top under the panel point does: the shared tooltip next to the cursor (<see cref="UiTooltip"/>).</summary>
+    public string? TooltipAt(Vector2 panel, World world, Building building, int ownPlayer)
     {
-        string? hint = DemolishButton(0).Contains(cursor) ? Lang.T("building.demolish")
-            : OffersPause(world, building) && PauseButton(0).Contains(cursor) ? Lang.T(building.IsPaused ? "building.resume" : "building.pause")
-            : OffersPriority(building) && PriorityButton(0).Contains(cursor) ? Lang.T("building.priority")
-            : OffersWorkArea(building) && WorkAreaButton(0).Contains(cursor) ? Lang.T("building.workArea")
+        if (building.Player != ownPlayer || _confirming == building)
+            return null;
+        return DemolishButton(0).Contains(panel) ? Lang.T("building.demolish")
+            : OffersPause(world, building) && PauseButton(0).Contains(panel) ? Lang.T(building.IsPaused ? "building.resume" : "building.pause")
+            : OffersPriority(building) && PriorityButton(0).Contains(panel) ? Lang.T("building.priority")
+            : OffersWorkArea(building) && WorkAreaButton(0).Contains(panel) ? Lang.T("building.workArea")
             : null;
-        if (hint is not null)
-            Write(batch, font, hint, new Vector2(Left, Top), Color.White, 16);
     }
 
     /// <summary>The tear-down icon at the top right.</summary>

@@ -6,6 +6,7 @@ using Homestead.Client.Terrain;
 using Homestead.Simulation;
 using Homestead.Simulation.Ai;
 using Homestead.Simulation.Buildings;
+using System.Text.Json.Nodes;
 using Homestead.Simulation.Commands;
 using Homestead.Simulation.Events;
 using Homestead.Simulation.Lockstep;
@@ -126,6 +127,12 @@ public sealed class MapGame : Game
     private DisplaySettings _display = Enum.TryParse<Theme>(Environment.GetEnvironmentVariable("HOMESTEAD_THEME"), ignoreCase: true, out var theme)
         ? DisplaySettings.Load() with { Theme = theme }
         : DisplaySettings.Load();
+    /// <summary>
+    /// The setting starts it (<see cref="DisplaySettings.Scaling"/>), F2 cycles it for the session (developer key). Except <see cref="Scaling.Sharp"/> (every sprite
+    /// scaled with point sampling) the world is drawn into <see cref="_worldTarget"/> and that is scaled up by
+    /// the zoom, soft like the original upscaled to the screen.
+    /// </summary>
+    private Scaling _scaling;
     /// <summary>The game's own pointer while the hardware cursor is off.</summary>
     private SoftwareCursor? _cursor;
     private StartScreen? _startScreen;
@@ -205,6 +212,9 @@ public sealed class MapGame : Game
     /// <summary>The sub-menu whose <see cref="IPanelMenu.Update"/> ran this input pass (null while none does):
     /// the next pass resets a menu that was absent, whatever switched it away mid-press.</summary>
     private string? _menuUpdated;
+
+    /// <summary>HOMESTEAD_CAPTURE_TOOLTIP=&lt;button&gt;: a capture run rests the mouse on that header button of the building panel.</summary>
+    private readonly string? _captureTooltip = Environment.GetEnvironmentVariable("HOMESTEAD_CAPTURE_TOOLTIP");
     private SoldiersMenu? _soldiersMenu;
     private SettlersOverview? _settlersOverview;
     private ProfessionsMenu? _professionsMenu;
@@ -366,18 +376,17 @@ public sealed class MapGame : Game
     private readonly PerfStats _perf = new();
     private bool _showPerf;
 
-    /// <summary>
-    /// F2 cycles: except <see cref="Scaling.Sharp"/> (every sprite scaled with point sampling) the world is drawn 1:1
-    /// into <see cref="_worldTarget"/> and that is scaled up by the zoom, soft like the original upscaled to the screen.
-    /// </summary>
-    private enum Scaling { Sharp, Linear, CatmullRom, Lanczos2 }
-
-    private Scaling _scaling = Scaling.CatmullRom;
     private RenderTarget2D? _worldTarget;
     private Effect _upscale = null!;
 
     /// <summary>Real time until which the scaling mode chosen with F2 is shown.</summary>
     private TimeSpan _scalingShownUntil;
+
+    /// <summary>Real time until which the neural upscaling chosen with F4 is shown.</summary>
+    private TimeSpan _neuralUpscaleShownUntil;
+    /// <summary>Whether the user wants the neural upscaling this session: the setting at the start, F4 afterwards
+    /// (it stays true when the system cannot deliver, so the corner notice keeps explaining why it is off).</summary>
+    private bool _neuralWanted;
     private bool _showClock;
 
     /// <param name="peoples">Peoples for the players whose people the map leaves open (see <see cref="OriginalScenario.Load"/>).</param>
@@ -396,6 +405,7 @@ public sealed class MapGame : Game
         _installation = installation;
         _mapDirectory = installation.MapDirectory;
         _gfx = gfx;
+        _scaling = _display.Scaling;
         _presetPeoples = peoples;
         _characters = characters ?? [];
         _captureDirectory = captureDirectory;
@@ -490,6 +500,8 @@ public sealed class MapGame : Game
         if (_captureDirectory is not null && Environment.GetEnvironmentVariable("HOMESTEAD_CAPTURE_COLORS") is { } captureColors)
             PlayerColors.Assign(captureColors.Split(',').Select(c => int.TryParse(c, out int color) ? color : (int?)null).ToArray(), _random);
         _sprites = new SpriteLibrary(GraphicsDevice, _gfx);
+        _neuralWanted = _display.NeuralUpscale;
+        _sprites.SetNeuralUpscale(_display.NeuralUpscale);
         _shipRenderer = new ShipRenderer(_sprites, _uiLayout);
         _statusIcons = new StatusIcons(_sprites, _uiLayout);
         _settlerRenderer = new SettlerRenderer(_sprites, SettlerAnimations.Load(),
@@ -677,9 +689,15 @@ public sealed class MapGame : Game
                 {
                     map = started.Setup.Map.Open(_mapDirectory);
                 }
-                catch (Exception e) when (e is FileNotFoundException or IOException or InvalidDataException)
+                catch (Exception e) when (e is FileNotFoundException or IOException or InvalidDataException or UnauthorizedAccessException)
                 {
-                    screen.Fail(Lang.T("multiplayer.noMap", e.Message));
+                    screen.Fail(Lang.T("multiplayer.noMap", PlayerText.Clean(e.Message, 200)));
+                    break;
+                }
+                if (started.Setup.Problems(map.Players.Count) is { Count: > 0 } problems)
+                {
+                    Console.WriteLine($"bad game from the server: {string.Join("; ", problems)}");
+                    screen.Fail(Lang.T("multiplayer.badServer"));
                     break;
                 }
                 var connection = screen.TakeConnection();
@@ -701,11 +719,18 @@ public sealed class MapGame : Game
     /// <summary>HOMESTEAD_CAPTURE_SERVER: a capture run playing a multiplayer game through this server.</summary>
     private string? CaptureServer => _captureDirectory is null ? null : Environment.GetEnvironmentVariable("HOMESTEAD_CAPTURE_SERVER");
 
-    /// <summary>Ends a multiplayer game's connection (the other players are told by the server).</summary>
-    private void EndNetworkGame()
+    /// <summary>
+    /// Ends a multiplayer game's connection (the other players are told by the server). <paramref name="wait"/>: the program ends,
+    /// so the leave must be out before – otherwise a process slow to end keeps the connection open and the others wait for it.
+    /// </summary>
+    private void EndNetworkGame(bool wait = false)
     {
         if (_connection is { } connection)
-            _ = connection.DisposeAsync().AsTask();
+        {
+            var closing = connection.DisposeAsync().AsTask();
+            if (wait)
+                closing.Wait(TimeSpan.FromSeconds(3));
+        }
         _connection = null;
         _session = null;
         _waitingFor = 0;
@@ -721,11 +746,20 @@ public sealed class MapGame : Game
         if (_connection is not { } connection || _session is not { } session)
             return;
         foreach (var message in connection.Receive())
-            if (ServerMessages.TypeOf(message) == ServerMessages.Left && message["player"]?.GetValue<int>() is { } player)
+            switch (ServerMessages.TypeOf(message))
             {
-                string name = PlayerNames.Of(_world, player);
-                _info.Add(Lang.T("multiplayer.playerLeft", name), _now, PlayerColors.Of(player), (name, PlayerColors.Of(player)));
+                case ServerMessages.Refused:
+                    // Dropped by the server (not responding, out of sync …): why it ends.
+                    _info.Add(Lang.T("multiplayer.refused", string.Join("; ", ServerConnection.Reasons(message))), _now);
+                    break;
             }
+        // Told when the computer player takes over (the same turn on every computer), not when the server's message comes.
+        foreach (int player in session.TakeTakenOver())
+        {
+            string name = PlayerNames.Of(_world, player);
+            _info.Add(Lang.T("multiplayer.playerLeft", name), _now, PlayerColors.Of(player), (name, PlayerColors.Of(player)));
+            _info.Add(Lang.T("multiplayer.computerTakesOver", name), _now, PlayerColors.Of(player), (name, PlayerColors.Of(player)));
+        }
         if (_networkTroubleTold)
             return;
         if (session.Desync is { } desync)
@@ -735,6 +769,12 @@ public sealed class MapGame : Game
             Console.WriteLine($"desync at turn {desync.Turn} (tick {desync.Tick}): " +
                               string.Join("; ", desync.Players.Select(p => $"player {p.Player + 1}: {string.Join(", ", p.Parts)}")));
             _info.Add(Lang.T("multiplayer.desync", parts), _now);
+        }
+        else if (session.Failure is { } failure)
+        {
+            _networkTroubleTold = true;
+            Console.WriteLine($"lockstep stopped: {failure}");
+            _info.Add(Lang.T("multiplayer.badServer"), _now);
         }
         else if (!connection.IsOpen)
         {
@@ -1064,6 +1104,10 @@ public sealed class MapGame : Game
     /// </summary>
     private void OpenStatistics(bool canResume)
     {
+        // Quitting a network game: it is left now, not after the statistics – this computer steps no more from here on, and the
+        // others would wait for it (then a computer player takes over the own people).
+        if (!canResume)
+            EndNetworkGame();
         _placing = _aiming = false;
         _statistics?.Dispose();
         // A decided mission leads on ("Weiter"): won to the next one, lost to the same one again; lost there is no way back.
@@ -1486,6 +1530,30 @@ public sealed class MapGame : Game
 
     private readonly UiTooltip.Hover _menuHover = new();
 
+    /// <summary>The tooltip of the icon-only control under the panel point (its text is the hover timing's key), or null.</summary>
+    private string? MenuTooltip(Vector2 panel)
+    {
+        // The building panel's header icons name themselves on hover too.
+        if (ShowsBuildingInfo)
+            return _buildingInfo.TooltipAt(panel, _world, _selectedBuilding!, _local);
+        // The sub-menus' icon controls are reachable only while a sub-menu is the panel's content.
+        bool showsSubMenu = !ShowsSelection && _tabs.Current is (PanelTab.Goods or PanelTab.Settlers);
+        if (!showsSubMenu)
+            return null;
+        return _tabs.CurrentMenu switch
+        {
+            PanelMenuIds.Transport => _transportMenu!.TooltipAt(panel, _world, _local),
+            PanelMenuIds.Professions => _professionsMenu!.TooltipAt(panel),
+            PanelMenuIds.Soldiers => _soldiersMenu!.TooltipAt(panel, _world, _local, _buildingInfo),
+            PanelMenuIds.Overview => _settlersOverview!.TooltipAt(panel),
+            PanelMenuIds.Statistics => _statisticsMenu!.TooltipAt(panel),
+            PanelMenuIds.Stock => _stockMenu!.TooltipAt(panel),
+            PanelMenuIds.Tools => _manufactureMenu!.TooltipAt(panel),
+            PanelMenuIds.Distribution => _distributionMenu!.TooltipAt(panel),
+            _ => null,
+        };
+    }
+
     /// <summary>The selected market's route, to notice when it changes.</summary>
     private string RouteKey() =>
         _selectedBuilding is { Exists: true } market && _world.Trade.IsTradingPost(market)
@@ -1529,27 +1597,6 @@ public sealed class MapGame : Game
                         .Any(d => !PathFinder.InCircle(center, p.Neighbor((Direction)d), r)))
                     yield return (p, ring, null);
         }
-    }
-
-    /// <summary>The tooltip of the icon-only control under the panel point (its text is the hover timing's key), or null.</summary>
-    private string? MenuTooltip(Vector2 panel)
-    {
-        // The sub-menus' icon controls are reachable only while a sub-menu is the panel's content.
-        bool showsSubMenu = !ShowsBuildingInfo && !ShowsSelection && _tabs.Current is (PanelTab.Goods or PanelTab.Settlers);
-        if (!showsSubMenu)
-            return null;
-        return _tabs.CurrentMenu switch
-        {
-            PanelMenuIds.Transport => _transportMenu!.TooltipAt(panel, _world, _local),
-            PanelMenuIds.Professions => _professionsMenu!.TooltipAt(panel),
-            PanelMenuIds.Soldiers => _soldiersMenu!.TooltipAt(panel, _world, _local, _buildingInfo),
-            PanelMenuIds.Overview => _settlersOverview!.TooltipAt(panel),
-            PanelMenuIds.Statistics => _statisticsMenu!.TooltipAt(panel),
-            PanelMenuIds.Stock => _stockMenu!.TooltipAt(panel),
-            PanelMenuIds.Tools => _manufactureMenu!.TooltipAt(panel),
-            PanelMenuIds.Distribution => _distributionMenu!.TooltipAt(panel),
-            _ => null,
-        };
     }
 
     /// <summary>Colors of a market's route legs: to the first stop, after it, after the second, after the third.</summary>
@@ -1651,6 +1698,8 @@ public sealed class MapGame : Game
     {
         SdlMouse.NextFrame();
         _now = gameTime.TotalGameTime.TotalSeconds;
+        // The only place 2x sprites may reach the GPU: this is the GL thread.
+        _sprites.Pump();
         if (_audio is not null)
         {
             // The own people's music in the game (statistics included), silence in the menus before it.
@@ -1820,10 +1869,24 @@ public sealed class MapGame : Game
     /// <summary>Switches between the window and borderless fullscreen at desktop resolution; the window keeps its size.</summary>
     private void ToggleFullScreen() => SetFullScreen(!_graphics.IsFullScreen);
 
+    /// <summary>Switches the neural 2x sprites for the session, like F11 without touching the settings file.</summary>
+    private void ToggleNeuralUpscale(GameTime gameTime)
+    {
+        _neuralWanted = !_neuralWanted;
+        _sprites.SetNeuralUpscale(_neuralWanted);
+        _neuralUpscaleShownUntil = gameTime.TotalGameTime + TimeSpan.FromSeconds(2);
+    }
+
     /// <summary>The settings of the settings screen: pointer and full screen at once (the language is only stored so far).</summary>
     private void ApplyDisplay(DisplaySettings display)
     {
         _display = display;
+        _scaling = display.Scaling;
+        if (_sprites is not null)
+        {
+            _neuralWanted = display.NeuralUpscale;
+            _sprites.SetNeuralUpscale(display.NeuralUpscale);
+        }
         Lang.Use(display.Language);
         IsMouseVisible = display.HardwareCursor;
         ApplyVolumes(display);
@@ -1914,6 +1977,8 @@ public sealed class MapGame : Game
                 _showPerf = !_showPerf;
             if (Pressed(Keys.T))
                 _showClock = !_showClock;
+            if (Pressed(Keys.F4))
+                ToggleNeuralUpscale(gameTime);
         }
         else
             HandleKeys(keys, cursorScreen, gameTime);
@@ -2442,6 +2507,8 @@ public sealed class MapGame : Game
             _showPerf = !_showPerf;
         if (Pressed(Keys.T))
             _showClock = !_showClock;
+        if (Pressed(Keys.F4))
+            ToggleNeuralUpscale(gameTime);
         if (Pressed(Keys.F11))
             ToggleFullScreen();
         // Groups: Ctrl+1-9 stores the selection, 1-9 selects the group again; pressed twice the camera flies to it.
@@ -2930,7 +2997,8 @@ public sealed class MapGame : Game
             return;
         // Only the own commands: in a lockstep game the others' carry their own numbers.
         foreach (var (command, result) in _world.Commands.Applied)
-            if (command.Player == _local && _awaiting.Remove(command.Sequence, out var then))
+            // A refused command has no outcome to show: the callers read the result of one that was applied.
+            if (command.Player == _local && _awaiting.Remove(command.Sequence, out var then) && result != CommandQueue.Refused)
                 then(result);
     }
 
@@ -3260,6 +3328,12 @@ public sealed class MapGame : Game
         }
     }
 
+    /// <summary>Whether a render target of this size fits the textures the game assumes anyway (atlas pages are
+    /// <see cref="SpriteAtlas.PageSize"/>): the 2x world target can exceed it on a big screen at low zoom, and
+    /// then the world pass falls back to 1x, sprites included.</summary>
+    private bool FitsTexture(float width, float height) =>
+        width <= SpriteAtlas.PageSize && height <= SpriteAtlas.PageSize;
+
     /// <summary>Screen position to the nearest grid point, ignoring terrain height.</summary>
     /// <summary>
     /// The grid point drawn under a screen position, height included: higher points are drawn further
@@ -3374,15 +3448,22 @@ public sealed class MapGame : Game
             _camera.X - viewport.Width / 2f / _zoom, _camera.Y - viewport.Height / 2f / _zoom,
             viewport.Width / _zoom, viewport.Height / _zoom);
 
-        // Smooth scaling: the world goes 1:1 into a small target whose pixel 0 is the whole world point origin.
+        // Smooth scaling: the world goes into a small target whose pixel 0 is the whole world point origin. With
+        // the neural 2x sprites on, the target is twice as big and the world is drawn into it at worldScale: the
+        // 2x texels reach the target unthinned (a 1:1 target would drop half of them before the filter ever
+        // sees them) and the filter — still Catmull-Rom or Lanczos2 — scales by zoom / 2 instead of by zoom.
         bool smooth = _scaling != Scaling.Sharp && _zoom > 1;
+        int worldScale = smooth && _sprites.NeuralUpscaleEnabled
+            && FitsTexture(2 * MathF.Ceiling(visible.Width), 2 * MathF.Ceiling(visible.Height)) ? 2 : 1;
+        bool hiResWorld = worldScale == 2;
         var origin = new Vector2(MathF.Floor(visible.X), MathF.Floor(visible.Y));
         var worldView = View;
         var worldProjection = Matrix.CreateOrthographicOffCenter(0, viewport.Width, viewport.Height, 0, -1, 1);
         var worldSize = Point.Zero;
         if (smooth)
         {
-            worldSize = new Point((int)MathF.Ceiling(visible.Width) + 2, (int)MathF.Ceiling(visible.Height) + 2);
+            worldSize = new Point(((int)MathF.Ceiling(visible.Width) + 2) * worldScale,
+                ((int)MathF.Ceiling(visible.Height) + 2) * worldScale);
             // Only grows: while the zoom glides the needed size changes every frame; the top left part is used.
             if (_worldTarget is null || _worldTarget.Width < worldSize.X || _worldTarget.Height < worldSize.Y)
             {
@@ -3391,9 +3472,12 @@ public sealed class MapGame : Game
                     Math.Max(worldSize.Y, _worldTarget?.Height ?? 0));
             }
             GraphicsDevice.SetRenderTarget(_worldTarget);
-            worldView = Matrix.CreateTranslation(-origin.X, -origin.Y, 0);
+            worldView = Matrix.CreateTranslation(-origin.X, -origin.Y, 0) * Matrix.CreateScale(worldScale);
             worldProjection = Matrix.CreateOrthographicOffCenter(0, _worldTarget.Width, _worldTarget.Height, 0, -1, 1);
         }
+        if (hiResWorld)
+            // Only this pass draws the 2x sprites; the UI after it, and zoom ≤ 1, stay 1x.
+            _sprites.BeginHiResWorldPass();
         GraphicsDevice.Clear(Color.Black);
 
         _effect.World = Matrix.Identity;
@@ -3521,6 +3605,8 @@ public sealed class MapGame : Game
             _fog!.Draw(_fogEffect, visible);
             _spriteBatch.Begin(samplerState: SamplerState.PointClamp, transformMatrix: worldView);
         }
+        if (hiResWorld)
+            _sprites.EndHiResWorldPass();
         if (smooth)
         {
             // Scaled up linearly to the screen; markers and previews below stay sharp at screen resolution.
@@ -3536,7 +3622,7 @@ public sealed class MapGame : Game
             }
             _spriteBatch.Begin(samplerState: filter is null ? SamplerState.LinearClamp : SamplerState.PointClamp,
                 blendState: BlendState.Opaque, effect: filter);
-            _spriteBatch.Draw(_worldTarget, Vector2.Transform(origin, View), new Rectangle(Point.Zero, worldSize), Color.White, 0, Vector2.Zero, _zoom, SpriteEffects.None, 0);
+            _spriteBatch.Draw(_worldTarget, Vector2.Transform(origin, View), new Rectangle(Point.Zero, worldSize), Color.White, 0, Vector2.Zero, _zoom / worldScale, SpriteEffects.None, 0);
             _spriteBatch.End();
             _spriteBatch.Begin(samplerState: SamplerState.PointClamp, transformMatrix: View);
         }
@@ -3575,6 +3661,14 @@ public sealed class MapGame : Game
         _sidePanel.Draw(_spriteBatch, _pixel, _minimap?.Texture, _gameMap.Size, visible, MinimapDots());
         SidePanel.Begin(_spriteBatch, viewport.Height);
         var panelMouse = SidePanel.ToPanel(SdlMouse.GetState().Position.ToVector2(), viewport.Height);
+        var tooltipCursor = SdlMouse.GetState().Position.ToVector2();
+        // HOMESTEAD_CAPTURE_TOOLTIP=<button>: capture runs cannot hover, so the mouse rests on that header button.
+        if (_captureDirectory is not null && _captureTooltip is { } pinned && ShowsBuildingInfo
+            && _buildingInfo.HeaderButton(pinned, _world, _selectedBuilding!, _local) is { } pinnedButton)
+        {
+            panelMouse = pinnedButton.Center.ToVector2();
+            tooltipCursor = SidePanel.ToScreen(panelMouse, viewport.Height);
+        }
         if (ShowsBuildingInfo)
             _buildingInfo.Draw(_spriteBatch, _pixel, SidePanel.ContentHeight, _font, _economyRenderer, _settlerRenderer, Own.Civilization, _world, _selectedBuilding!, _local,
                 panelMouse);
@@ -3621,7 +3715,7 @@ public sealed class MapGame : Game
             SidePanel.Scale(viewport.Height), _now);
         string? tooltip = MenuTooltip(panelMouse);
         if (_menuHover.Update(tooltip, _now))
-            UiTooltip.Draw(_spriteBatch, _pixel, _font, tooltip!, SdlMouse.GetState().Position.ToVector2(), viewport.Bounds,
+            UiTooltip.Draw(_spriteBatch, _pixel, _font, tooltip!, tooltipCursor, viewport.Bounds,
                 SidePanel.Scale(viewport.Height));
         DrawOutcome(viewport);
         float infoLeft = SidePanel.Width * SidePanel.Scale(viewport.Height) + 12;
@@ -3634,7 +3728,13 @@ public sealed class MapGame : Game
         if (_showClock)
             bottom = DrawCornerText(GameTime(), bottom);
         if (gameTime.TotalGameTime < _scalingShownUntil)
-            DrawCornerText($"Skalierung: {_scaling}", bottom);
+            // F2 and F4 are developer keys: their notes stay English.
+            bottom = DrawCornerText($"Scaling: {_scaling}", bottom);
+        if (gameTime.TotalGameTime < _neuralUpscaleShownUntil)
+            DrawCornerText($"Neural upscale: {(_sprites.NeuralUpscaleEnabled ? "on" : "off")}", bottom);
+        else if (_neuralWanted && _sprites.NeuralUpscaleUnavailable)
+            // The setting (or F4) asks for it, but this system has no ONNX Runtime: on the screen for as long as it is asked for.
+            DrawCornerText(Lang.T("settings.display.neuralUpscaleUnavailable"), bottom);
         _spriteBatch.End();
         if (_loading is not null)
         {
@@ -4689,6 +4789,15 @@ public sealed class MapGame : Game
             _spriteBatch.End();
         }
         base.EndDraw();
+    }
+
+    /// <summary>The window closed or the game quit: a network game is left first, while the program still runs for sure.</summary>
+    protected override void OnExiting(object sender, ExitingEventArgs args)
+    {
+        EndNetworkGame(wait: true);
+        _multiplayerScreen?.Dispose();
+        _multiplayerScreen = null;
+        base.OnExiting(sender, args);
     }
 
     protected override void UnloadContent()

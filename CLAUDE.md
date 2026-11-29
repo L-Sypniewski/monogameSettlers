@@ -1,95 +1,112 @@
 # Homestead
 
-Privater Nachbau von „Die Siedler 3" in MonoGame/C#. Ziele, Roadmap: [docs/PROJEKT.md](docs/PROJEKT.md).
-Kommunikation Deutsch; Code und Kommentare Englisch.
-Spieltexte nie im Code: `data/lang/de.json`, `en.json` und `pl.json` (verschachtelt, Schlüssel mit Punkten, Platzhalter `{0}`), Zugriff `Lang.T("schlüssel", args)`
-im Client; Namen aus Daten nach ID (`buildings.<name>`, `goods.<GOOD>`, `peoples.<People>`, `soldiers.types.*`, `spells.<Kind>`, `events.texts.<id>`,
-`ai.characters/traits.*`, `panel.tabs/menus.*`, `buildingStatus.*`). Fehlt Englisch → Deutsch → Schlüssel (Konsole „Missing text“). `LanguageTests`:
-gleiche Schlüssel/Platzhalter, jeder wörtliche Schlüssel im Client, jede Daten-ID. Entwickler-Hinweise (`_message`, Fenstertitel, Konsole) englisch, unübersetzt.
-Auch Meldungen, die Klick-/Hover-Handler zurückgeben, sind Spieltexte → `Lang.T`. Daten-gekoppelte Vokabulare (Siedler-Arten, Menü-IDs)
-als benannte Konstanten statt verstreuter Literale (vgl. `SettlerKinds`).
+A private remake of "The Settlers III" in MonoGame/C#. Goals and roadmap: [docs/PROJEKT.md](docs/PROJEKT.md).
+Communication in German; code and comments in English.
+Never put game texts in code: `data/lang/de.json`, `en.json` and `pl.json` (nested, dot-separated keys, `{0}` placeholders), accessed via `Lang.T("key", args)`
+in the client; names come from the data by ID (`buildings.<name>`, `goods.<GOOD>`, `peoples.<People>`, `soldiers.types.*`, `spells.<Kind>`, `events.texts.<id>`,
+`ai.characters/traits.*`, `panel.tabs/menus.*`, `buildingStatus.*`). Missing English → German → key (console "Missing text"). `LanguageTests`:
+same keys/placeholders, every literal key in the client, every data ID. Developer hints (`_message`, window titles, console) stay English, untranslated.
+Messages returned by click/hover handlers are game texts too → `Lang.T`. Data-coupled vocabularies (settler kinds, menu IDs) as named constants
+instead of scattered literals (cf. `SettlerKinds`).
 
-## Verbindliche Regeln
-- Fork (Upstream `meue/monogameSettlers`, Remote `upstream`): Agents pushen nur auf `origin` (`L-Sypniewski/monogameSettlers`). Upstream-Beiträge
-  NUR über `/port-upstream <Branch>` (replayed die upstream-fähigen Commits auf `upstream/main`, pusht `port/<Branch>` auf origin, druckt Compare-URL;
-  den Upstream-PR öffnet der Mensch). Nie direkt auf `upstream` pushen, keine `gh`-Befehle gegen `meue/*`.
-- Keine Original-Assets (GFX, SND, Karten, Musik, exportierte PNGs) in Repo oder Build. Prüf-Exporte nur in temporäre Verzeichnisse.
-  Einzige Ausnahme: README-Screenshots in `docs/screenshots/` (in `.gitignore` freigegeben).
-  Original-UI-Texte (de/en/pl) sind aus den Sprachtabellen in GFX 07–09 lesbar (`Homestead.Assets`, `GfxFile.ReadTexts`) – Referenz beim Schreiben/Prüfen von Übersetzungen.
-- Original-EXE/-DLLs (auch `GFX/Siedler3_18…dat`, eine DLL) nie dekompilieren, disassemblieren, analysieren. Nur Datenformate.
-- Kein Kopierschutz/DRM umgehen.
-- JSettlers-Code (MIT) darf übernommen werden → `THIRD_PARTY_NOTICES.md` pflegen.
-- Open Source (MIT, `LICENSE.md`), Clean Room; Regeln für Mitwirkende: `CONTRIBUTING.md`, README auf Englisch.
-- Kein „Siedler"/„Settlers" in Typnamen (Repo/README: „monoSettlers").
+## Binding rules
+- Fork (upstream `meue/monogameSettlers`, remote `upstream`): agents push only to `origin` (`L-Sypniewski/monogameSettlers`). Upstream contributions
+  ONLY via `/port-upstream <branch>` (replays the upstream-capable commits onto `upstream/main`, pushes `port/<branch>` to origin, prints the compare
+  URL; the human opens the upstream PR). Never push directly to `upstream`, no `gh` commands against `meue/*`.
+- No original assets (GFX, SND, maps, music, exported PNGs) in the repo or the build. Inspection exports go to temporary directories only.
+  Sole exception: README screenshots in `docs/screenshots/` (allowlisted in `.gitignore`).
+  Original UI texts (de/en/pl) are readable from the language tables in GFX 07–09 (`Homestead.Assets`, `GfxFile.ReadTexts`) – reference when writing/checking translations.
+- Never decompile, disassemble or analyse original EXEs/DLLs (including `GFX/Siedler3_18…dat`, a DLL). Data formats only.
+- Never bypass copy protection/DRM.
+- JSettlers code (MIT) may be incorporated → keep `THIRD_PARTY_NOTICES.md` up to date.
+- Open source (MIT, `LICENSE.md`), clean room; rules for contributors: `CONTRIBUTING.md`, README in English.
+- No "Siedler"/"Settlers" in type names (repo/README: "monoSettlers").
 
-## Aufbau
-- `src/Homestead.Assets` – Parser für Originaldateien (GFX, Karten, `Sound/SoundFile`: `SND/Siedler3_00.dat`), ohne MonoGame. Formatdoku: `docs/formate/`.
-- `src/Homestead.AssetViewer` – MonoGame-Viewer (DesktopGL), ohne Content-Pipeline.
-- `src/Homestead.Server` – Mehrspieler-Server (ASP.NET Core, WebSocket, Docker), Details: `docs/MULTIPLAYER.md`.
-- `data/` – Spieldaten (keine Original-Assets), neben jedes Programm kopiert. `production.json`: eigenes Balancing
-  (Zeiten, Rezepte, Steine je Felsgröße, Erz je Mengenstufe, Regeneration, `depletion`: Verbrauch von Steinen/Bergen/Fisch in %, 0 = unendlich;
-  im Spiel über die Einstellungen überschreibbar).
-  Gebäudedaten aus JSettlers generiert (`tools/data-import/`) – nie von Hand ändern, sondern `data/buildings/overrides.json`
-  (je Volk/Gebäude, `all` für alle; z. B. römische Burg 6 Infanterie + 4 Bogenschützen wie im Original, Minen nur auf Gebirge).
-- `tests/Homestead.Simulation.Tests` – xUnit (`dotnet test`); Tests mit Originalkarten bestehen ohne lokale Installation ungeprüft.
+## Project layout
+- `src/Homestead.Assets` – parsers for the original files (GFX, maps, `Sound/SoundFile`: `SND/Siedler3_00.dat`), without MonoGame. Format docs: `docs/formate/`.
+- `src/Homestead.AssetViewer` – MonoGame viewer (DesktopGL), without the Content Pipeline.
+- `src/Homestead.Server` – multiplayer server (ASP.NET Core, WebSocket, Docker), details: `docs/MULTIPLAYER.md`.
+- `data/` – game data (no original assets), copied next to every program. `production.json`: our own balancing
+  (times, recipes, stones per rock size, ore per amount step, regeneration, `depletion`: consumption of stones/mountains/fish in %, 0 = infinite;
+  overridable in-game via the settings).
+  Building data is generated from JSettlers (`tools/data-import/`) – never edit it by hand, use `data/buildings/overrides.json`
+  instead (per people/building, `all` for all; e.g. Roman castle 6 infantry + 4 bowmen as in the original, mines only on mountains).
+- `tests/Homestead.Simulation.Tests` – xUnit (`dotnet test`); tests with original maps pass unverified without a local installation.
 
-### Details je Bereich
-Vor Arbeit an einem System die passende Datei lesen und dort nachführen (wie bisher hier: knapp, Werte mit Schlüssel aus `data/`):
-- [docs/architektur/simulation.md](docs/architektur/simulation.md) – `src/Homestead.Simulation`, feste Tick-Rate (`World.TicksPerSecond`):
-  `Map/` (Gelände, Fog of War), `Pathfinding/`, `World`/`Settler` (Bewegung, Land), `Trails`, `Buildings/` (Bau, Planieren, Abriss),
-  `Economy/` (Logistik, Produktion, Wohnraum, Berufe, Handel, Schiffe), `Military/` (Kampf, Kampfkraft, Kriegsmaschinen), `Magic/`,
-  `Persistence/` (Spielstände), `Events/`, `SoundCues`, `GameHistory`, `OriginalScenario`, `Map/Generation` (Zufallskarten).
-- [docs/architektur/ki.md](docs/architektur/ki.md) – `Ai/`: `AiPlayer`, Wachstum, Militär, Feldzüge, Taktik, Magie, Charaktere/-züge (`data/ai.json`).
-- [docs/architektur/client.md](docs/architektur/client.md) – `src/Homestead.Client`: Titel, Kampagne, Einstellungen, Startscreen, Seitenpanel und
-  Menüs, Gebäude-Panel, Statistik, Auswahl/Befehle, Tasten, Optionen, Ton, Darstellung.
-  UI-Änderungen mit headless Vorher/Nachher-Screenshots verifizieren (`--capture`, Details: capture.md).
-- [docs/architektur/capture.md](docs/architektur/capture.md) – `--capture` und alle `HOMESTEAD_CAPTURE_…`-Variablen.
-- [docs/architektur/werkzeuge.md](docs/architektur/werkzeuge.md) – Arena (KI gegen KI), Turnier, AssetTool.
-- [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) – Lockstep-Mehrspieler: Entscheidungen, Stand (Determinismus, Befehlsschicht), offene Schritte, Regeln für neuen Code.
+### Details per area
+Before working on a system, read the matching file and keep it up to date there (as done here so far: terse, values with their keys from `data/`):
+- [docs/architektur/simulation.md](docs/architektur/simulation.md) – `src/Homestead.Simulation`, fixed tick rate (`World.TicksPerSecond`):
+  `Map/` (terrain, fog of war), `Pathfinding/`, `World`/`Settler` (movement, land), `Trails`, `Buildings/` (construction, levelling, demolition),
+  `Economy/` (logistics, production, housing, professions, trade, ships), `Military/` (combat, combat strength, war machines), `Magic/`,
+  `Persistence/` (save games), `Events/`, `SoundCues`, `GameHistory`, `OriginalScenario`, `Map/Generation` (random maps).
+- [docs/architektur/ki.md](docs/architektur/ki.md) – `Ai/`: `AiPlayer`, growth, military, campaigns, tactics, magic, characters/traits (`data/ai.json`).
+- [docs/architektur/client.md](docs/architektur/client.md) – `src/Homestead.Client`: title screen, campaign, settings, start screen, side panel and
+  menus, building panel, statistics, selection/commands, keys, options, sound, rendering.
+  UI changes are verified with headless before/after screenshots (`--capture`, details: capture.md).
+- [docs/architektur/capture.md](docs/architektur/capture.md) – `--capture` and all `HOMESTEAD_CAPTURE_…` variables.
+- [docs/architektur/werkzeuge.md](docs/architektur/werkzeuge.md) – Arena (AI against AI), tournament, AssetTool.
+- [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) – lockstep multiplayer: decisions, status (determinism, command layer), remaining steps, rules for new code.
 
-### Querschnittsregeln
-- Sprites nur über `SpriteLibrary` (siehe Grafik-Konventionen); Texte nur über `Lang.T` (siehe oben).
-- Captures und Prüf-Exporte nur in temporäre Verzeichnisse; Speichern in Captures nur mit temporärem `HOMESTEAD_SAVE_DIR`.
-- Spielstände: `Snapshot` speichert per Reflection, neue Felder brauchen keinen Speichercode (Details: simulation.md, `Persistence/`).
-- Tests ohne Werkzeugthema: `TestConfig.NoTools`.
+### Cross-cutting rules
+- Sprites only via `SpriteLibrary` (see graphics conventions); texts only via `Lang.T` (see above).
+- Simulation 100 % deterministic (lockstep): randomness only `new Random(… + World.Seed)`, no clock/threads/`GetHashCode`/`Math.Sin` & co.
+  (`DeterministicMath`), player actions only as `GameCommand` – rules: docs/MULTIPLAYER.md, CONTRIBUTING.md.
+- Captures and inspection exports go to temporary directories only; in captures, save only with a temporary `HOMESTEAD_SAVE_DIR`.
+- Rendering changes are verified with a pixel diff of captures against a baseline (same map and frame), never by eye: equal-looking images have masked
+  unengaged code paths more than once. Make sure the capture exercises the path under test — the neural 2x pass needs `HOMESTEAD_CAPTURE_ZOOM=2` and a
+  smooth filter, without it no 2x sprite is drawn at all (see capture.md).
+- Save games: `Snapshot` saves via reflection, new fields need no save code (details: simulation.md, `Persistence/`).
+- Tests that are not about tools: `TestConfig.NoTools`.
 
-## Kartenobjekte
-`GameMap` speichert je Feld den Original-Objektcode (`MapObjectCodes`); Begehbarkeit und Grafik leiten sich daraus ab.
-Laufzeit: Baumstumpf 41 (verschwindet nach `trees.stumpSeconds`), Setzling 84, Felsgrößen 115→127 (Geröll).
-Bodenbelag (`GroundCover`, nur auf Gras): Ackerland (als Erde, Original-Übergänge zu Gras), Trampelpfad (als Sand, Sand-Gras-Übergänge).
-Eigene Anbau-Codes: Getreide 200–207 (207 reif), Wein 208–210, Reis 211–214, Bienenstöcke 215–218 (Bild nicht gefunden, vorerst die aufstellende Imkerin 41/291, `docs/formate/gfx.md`); Steg 219.
+### Images in GitHub comments (agents)
+- Check evidence images BEFORE embedding — exactly the file that gets embedded. Crops are their own artefacts: empty or accidentally byte-identical crops slip past pixel heuristics.
+- Differentiate before/after measurably first: pixel diff with a hotspot grid (a plain Python PNG decoder suffices); identical histograms are NOT identity. Diff ≈ 0 means the compared path is not even active — log probes into the suspect code first, then new captures. PR-13: a dozen "visually verified" capture pairs was pixel-identical (the capture zoom slides to 1; the 2x world pass needs `HOMESTEAD_CAPTURE_ZOOM` > 1 AND a smooth filter — otherwise no capture ever shows a 2x sprite).
+- Vision (the vision leaf) describes, it does not judge: never let it decide WHETHER images differ — least of all via a yes/no question (it agrees and hallucinates details); let it only describe the WHAT, and only on images and crops proven by a diff. Its coordinates are ±10–15 px: align crops accordingly and re-check every crop's content.
+- On anomalies, instrument instead of varying (SIZE/MINUTES/filter roulette): a Console.WriteLine probe (bitmap content at the pump, a counter in the draw path, `worldScale` per frame) answers in minutes what dozens of runs can only guess.
+- Image upload to `uploads.github.com/user-attachments/assets` needs write access to the target repo (otherwise 404). NO workaround via own repos/URLs — upstream PRs and comments must never reference the fork. Without write access: hand the images to the human for browser upload (they attach them to the right repo). Successful upload: verify anonymously (`curl -L`) for 200 + `image/png`.
+- `gh api`: `-f key=@file` sends the literal string `@file`, NOT the file content — content only with `-F key=@file` or `--input` (build the JSON with `jq` beforehand).
+- After every comment mutation (POST/PATCH), read the body back and check its content; the response URL is not enough.
+- Capture variables are named `HOMESTEAD_CAPTURE_*` (`EVERY`, `SIZE`, … — see capture.md); read the table there before capture runs, not from memory.
 
-## Grafik-Konventionen
-- Raster → Pixel: `x*16 - y*8`, `y*9 - höhe*HeightStep` (Zeilen halb versetzt), 6 Nachbarn. Original HeightStep 2, wir 1 (`ScreenProjection.HeightStep`).
-- Gelände-Atlas: Texturkoordinaten einen halben Texel innerhalb der Zelle, sonst Linien aus Nachbarzellen.
-- Sprites nur über `SpriteLibrary` (gemeinsame Atlas-Seiten, `SpriteAtlas`); keine eigene `Texture2D` je Bild (Draw-Calls).
-- Lauf-Sequenzen: 72 Frames = 6 Richtungen à 12 (SW, W, NW, NE, O, SO); Frame 0 stehen, 1–11 Zyklus je Rasterschritt.
-- Eigene generierte UI-Icons in `data/ui-icons/`; regenerieren mit `tools/gen-ui-icons.py` (committetes Skript, keine PNG-Handbearbeitung).
-- Client-Cache-Texturen einmal beim Laden erzeugen und in `MapGame.UnloadContent` disposen (`BuildingInfo : IDisposable` ist das Muster).
+## Map objects
+`GameMap` stores the original object code per field (`MapObjectCodes`); walkability and graphics derive from it.
+At runtime: tree stump 41 (disappears after `trees.stumpSeconds`), sapling 84, rock sizes 115→127 (rubble).
+Ground cover (`GroundCover`, on grass only): farmland (as earth, with the original's transitions to grass), footpath (as sand, with sand-grass transitions).
+Own crop codes: grain 200–207 (207 ripe), wine 208–210, rice 211–214, beehives 215–218 (image not found; for now the beekeeper placing it 41/291, `docs/formate/gfx.md`); dock 219.
 
-## Installation des Originals
-`HOMESTEAD_GAME_DIR` oder `gameDirectory` in `~/.config/homestead/settings.json`; der erste gültige gilt (`GameInstallation.TryLocate`).
-Bei jedem Start geprüft (`InstallationCheck`: `GFX` mit `RequiredGfx`, `SND` mit `siedler3_00/01.dat`, `Map` mit Karten); sonst
-`InstallationDialog` (eigener Prozess `--setup` – zweites Spielfenster im selben Prozess bricht SDL/GL beim Beenden; ohne Originalgrafik):
-Pfadfeld (Tippen, Strg+V über SDL), Ordnerbrowser, Suche an üblichen Orten (`Detect`), Prüfung live, Installation auch über/unter dem
-gewählten Ordner (`FindRoot`); „Spiel starten“ → `GameInstallation.Remember`. Capture: `HOMESTEAD_CAPTURE_DIALOG=<png>` (übernimmt die gültige).
-Lokal: `~/Games/gog/the-settlers-iii-ultimate-collection/drive_c/GOG Games/Settlers 3 Ultimate`.
+## Graphics conventions
+- Grid → pixels: `x*16 - y*8`, `y*9 - height*HeightStep` (rows offset by half), 6 neighbours. Original HeightStep 2, ours 1 (`ScreenProjection.HeightStep`).
+- Terrain atlas: texture coordinates half a texel inside the cell, otherwise lines bleed in from neighbouring cells.
+- Sprites only via `SpriteLibrary` (shared atlas pages, `SpriteAtlas`); no separate `Texture2D` per image (draw calls).
+- Walk sequences: 72 frames = 6 directions of 12 each (SW, W, NW, NE, E, SE); frame 0 standing, 1–11 one cycle per grid step.
+- Own generated UI icons in `data/ui-icons/`; regenerate with `tools/gen-ui-icons.py` (a committed script, no hand-edited PNGs).
+- Create client cache textures once at load and dispose them in `MapGame.UnloadContent` (`BuildingInfo : IDisposable` is the pattern).
+- Sprites optionally x2 via neural upscaling (`SpriteLibrary` path only, Real-ESRGAN/ONNX in `Neural/`, telemetry natively off, osx-x64 without a native library: the feature disables itself); setting "Upscaling" off by default (on: also the Lanczos2 filter), F4/F2 developer keys per session; only drawn sequences are upscaled, each switched whole (details: docs/architektur/client.md).
+- Load GUI images from the original files at runtime via `GfxDirectory`/`SpriteLibrary` from the installation (like all original sprites).
 
-## Versionen und Pipeline
-- Version aus Git-Tags `vX.Y.Z` (MinVer in `Directory.Build.props`; ohne Tag `0.1.0-alpha.0.<n>`), Titelbildschirm unten rechts.
-  Regeln: `docs/VERSIONING.md` (unter 1.0: PATCH Fixes/Balancing/Übersetzungen, MINOR Features oder Spielstand-/Settings-Bruch).
-- `.github/workflows/build.yml`: Push auf main/PR → Build + Tests, Pakete linux-x64 (`tar.gz`), win-x64 (`zip`) und osx-arm64/osx-x64
-  (auf `macos-latest`: `monoSettlers.app`, Programmordner als `Contents/MacOS`, `packaging/macos/Info.plist`, nur ad-hoc signiert,
-  `zip` per `ditto`; ungetestet), self-contained, als Artefakte; Tag `v*` → zusätzlich GitHub-Release (`gh release create`, Suffix → Vorabversion).
-- macOS-App-Bundles immer mit `scripts/build-macos-app.sh` (self-contained publish + ad-hoc `codesign` + strikte Prüfung + Quarantine-Strip + headless
-  Smoke). Nie von Hand packen, nie unsignierte oder CI-Artefakt-Bundles ausliefern: arm64 verweigert unsignierte Binaries, Gatekeeper setzt Downloads unter
-  Quarantäne (Empfänger einmal strippen: `xattr -dr com.apple.quarantine monoSettlers.app`).
-- Shipflow-Pipeline (`ship`-Agent, `/ship-next`, `/fast-checks`, …) vendored in `.opencode/`, konfiguriert über `opencode.jsonc` + `.shipflow.json`;
-  Setup: [.devcontainer/README.md](.devcontainer/README.md).
-- Agent-Skills (kuratiertes .NET/C#-Set) in `.agents/skills/` (`.claude/skills/`-Symlinks für Claude Code), gepinnt via `skills-lock.json`; Update mit
-  `npx -y skills update`, Drift prüft CI (`bun run scripts/check-skills-lock.ts`).
+## Installing the original
+`HOMESTEAD_GAME_DIR` or `gameDirectory` in `~/.config/homestead/settings.json`; the first valid one wins (`GameInstallation.TryLocate`).
+Checked on every start (`InstallationCheck`: `GFX` with `RequiredGfx`, `SND` with `siedler3_00/01.dat`, `Map` with maps); otherwise
+`InstallationDialog` (separate process `--setup` – a second game window in the same process breaks SDL/GL on exit; without original graphics):
+path field (typing, Ctrl+V via SDL), folder browser, search in the usual places (`Detect`), live validation, installation also above/below the
+chosen folder (`FindRoot`); "Spiel starten" → `GameInstallation.Remember`. Capture: `HOMESTEAD_CAPTURE_DIALOG=<png>` (uses the valid one).
+Local: `~/Games/gog/the-settlers-iii-ultimate-collection/drive_c/GOG Games/Settlers 3 Ultimate`.
 
-## Bauen/Starten
+## Versions and pipeline
+- Version from git tags `vX.Y.Z` (MinVer in `Directory.Build.props`; without a tag `0.1.0-alpha.0.<n>`), bottom right on the title screen.
+  Rules: `docs/VERSIONING.md` (below 1.0: PATCH for fixes/balancing/translations, MINOR for features or breaking save/settings changes).
+- `.github/workflows/build.yml`: push to main/PR → build + tests, packages for linux-x64 (`tar.gz`), win-x64 (`zip`) and osx-arm64/osx-x64
+  (on `macos-latest`: `monoSettlers.app`, program folder as `Contents/MacOS`, `packaging/macos/Info.plist`, ad-hoc signed only,
+  `zip` via `ditto`; untested), self-contained, uploaded as artifacts; tag `v*` → additionally a GitHub release (`gh release create`, suffix → pre-release).
+- macOS app bundles always via `scripts/build-macos-app.sh` (self-contained publish + ad-hoc `codesign` + strict verification + quarantine strip + headless
+  smoke). Never pack by hand, never ship unsigned or CI-artifact bundles: arm64 refuses unsigned binaries, Gatekeeper quarantines downloads
+  (recipients strip once: `xattr -dr com.apple.quarantine monoSettlers.app`).
+- Shipflow pipeline (`ship` agent, `/ship-next`, `/fast-checks`, …) vendored in `.opencode/`, configured via `opencode.jsonc` + `.shipflow.json`;
+  setup: [.devcontainer/README.md](.devcontainer/README.md).
+- Agent skills (curated .NET/C# set) in `.agents/skills/` (`.claude/skills/` symlinks for Claude Code), pinned via `skills-lock.json`; update with
+  `npx -y skills update`, CI checks drift (`bun run scripts/check-skills-lock.ts`).
+
+## Build and run
 - `dotnet build Homestead.sln`
-- Programme mit `dotnet <pfad>.dll` bzw. `dotnet run --project …` – der native Apphost findet .NET in der Flatpak-Umgebung von VS Code nicht.
-- Schnellprüfung: `scripts/fast-checks.sh` (`dotnet build -c Release`, dann `dotnet test`).
+- Run programs with `dotnet <path>.dll` or `dotnet run --project …` – the native apphost cannot find .NET in VS Code's Flatpak environment.
+- Quick check: `scripts/fast-checks.sh` (`dotnet build -c Release`, then `dotnet test`).
