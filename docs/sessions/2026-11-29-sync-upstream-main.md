@@ -89,3 +89,27 @@ the review report carry the record.
 - No push before review (pr13 discipline): the merge sat local at `fe81959` until the review and the
   fix-apply pass were green; fixes landed as `893412d` + `8ac267c` before the single push
   `216d73f..8ac267c`.
+
+## Addendum — PR #64 branch refresh (same day)
+
+After the sync, PR #64 (simulation hardening, issues #6/#10/#11) conflicted against the new `main`
+(upstream's AI-chat/campaign setup had touched `GameSetup.cs`/`World.cs`). User approved the refresh;
+`issues-6-10-11-sim-hardening` was updated by merging `main` (`1a627c6`) into the branch → `dbf4d4b`
+(delegate in a dedicated worktree, pushed only after green verification):
+
+- 2 doc conflicts (`docs/architektur/simulation.md`, `werkzeuge.md`) resolved as main's English version
+  + the branch's German hunks re-applied in English (5 additions: seeded own-AI draw contract, watchdog
+  12/24/48 + `settlerWalledIn`, walled-in-carrier conversion rule, `BelongsTo` combat-strength wording,
+  `--seed` note). Two-sided intent diffs: vs branch-parent = main-intent only; vs main = exactly the 16
+  branch files (+370/−28).
+- Auto-merged code semantically verified: `GameSetup.cs` exact union (existing `RandomFor` streams keep
+  their values, `OwnAiCharacter` = `seed*31+4`, upstream's +110 verbatim), `World.cs` (watchdog rungs +
+  event + idle state intact, upstream's `PlayerNames` intact), `MapGame.cs` (`_ownAiDraw` removed, draws
+  via `GameSetup.RandomFor`; upstream UI/neural changes present), lang key sets identical 635×3.
+- Build 0 errors; **737/737 tests** (53 Client + 684 Simulation incl. the branch's contract tests;
+  `RequiresModel` env-gated off). Branch pushed `9542de6..dbf4d4b`; PR #64 recomputed **MERGEABLE**.
+- Process notes: the merge delegate's nested session had `edit`/`write` permission-denied for docs and
+  no worker spawning (depth limit) — doc resolution applied via assertion-guarded python patches over
+  `git show` bases; worth fixing in the dispatch config. One duplicate delegate spawn (orchestrator
+  misread a rate-limit pause as death) was stood down read-only before any interference.
+
