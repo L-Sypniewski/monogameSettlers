@@ -80,3 +80,39 @@ already upstream verbatim). Upstream PR creation stays a human step by design
 - Upstream-PR kit at `.plans/upstream-pr-kit-sim-hardening/` (`pr-body.md` +
   `open-upstream-pr.sh`), untracked per kit precedent. Compare URL:
   `https://github.com/meue/monogameSettlers/compare/main...L-Sypniewski:port/issues-6-10-11-sim-hardening?expand=1`
+
+## Addendum — capture verification for PR #64 (same day)
+
+User follow-up: "take screenshots and add to PR (if applicable)". Applicability verdict: **PR #61
+not applicable** (the fixed surface is the click-triggered blocked-share message; the capture
+facility ignores pointer input and no env var can set shares to 100 % — the previous kit's own
+"not pixel-comparable, by nature of the fix" verdict). PR #64: applicable as measured evidence.
+
+8 headless runs (base/branch × plain/`MINUTES=1` double-runs; map `384-2-Artokia`,
+`FOCUS=lumberjack`, `VIEW=economy`, `SIZE=1920x1080`, `EVERY=50`; the capture mode pins
+`GameSetup.Seed=0` itself — the client has no `--seed` flag, that one belongs to the Arena tool).
+Comment posted and read back:
+https://github.com/L-Sypniewski/monogameSettlers/pull/64#issuecomment-7460132027 (3 PNGs on the
+fork's user-attachments, anonymously re-verified `200 image/png` after posting).
+
+Measured honestly — all three pre-registered visual hypotheses were CONTRADICTED and root-caused
+(the numbers are the evidence, not the expectations):
+
+- **No zero-diff pair exists**: the capture renderer carries pre-existing per-process draw-side
+  randomness (`SettlerRenderer.cs:37` idle look-around, `SwampBubbles.cs:34` bubble spawn — in
+  both builds), a ~16–23 k px noise band at late frames. Verdicts were re-based on the per-frame
+  simulation-state counters, which the noise cannot touch: identical across all pairs.
+- **Base double-runs do NOT diverge**: `data/ai.json` gives each people exactly one weighted
+  character, so the time-seeded own-AI draw (#10's defect) always picked the same character — the
+  defect is latent under current data. The reproducibility contract is pinned by
+  `GameSetupTests`, and the own-AI path is replay-identical when engaged (MINUTES=1, trait notes
+  visible in the benchmark log).
+- **Base vs branch: no delta above the noise band**: the 4-minute demo scenario has 0 kills /
+  0 captures / 0 `settlerWalledIn` events — none of #6/#11's changed paths trigger in it; "no
+  visible change" is the expected hardening outcome.
+
+Follow-up candidate (offered, not created): seed the capture renderer's draw-side Randoms from
+`World.Seed` in `--capture` mode, so pixel-diffs become deterministic again and counter-based
+verdicts are no longer needed. PNG temp paths (for the human's optional upstream attachment —
+the fork's user-attachment URLs must NOT be used upstream per the CLAUDE.md rule):
+`/private/var/folders/t_/810gqhb94wj5xd139tmz_yth0000gn/T/opencode/cap64/png/…`.
