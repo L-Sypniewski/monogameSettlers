@@ -116,3 +116,38 @@ Follow-up candidate (offered, not created): seed the capture renderer's draw-sid
 verdicts are no longer needed. PNG temp paths (for the human's optional upstream attachment —
 the fork's user-attachment URLs must NOT be used upstream per the CLAUDE.md rule):
 `/private/var/folders/t_/810gqhb94wj5xd139tmz_yth0000gn/T/opencode/cap64/png/…`.
+
+## Addendum 2 — constructed before/after pairs for #6 and #11 (Dec 7)
+
+User follow-up: before/after screenshots for the combat-strength and walled-in fixes too. Plain
+capture pairs cannot show them (the demo scenario never builds the divergent states), so both
+pairs come from **constructed savegames** — the tests' public-API pattern, a temp harness
+(`cs-harness/`, outside the repo, HintPath-referencing each build's dlls), loaded into both builds
+via the client's `--load 1 --player 1`:
+
+- **#6 strength pair**: 4 foreign storehouses × 8 gold on taken land → base `0.615` ("62 %", land
+  filter counts foreign piles) vs branch `0.5` ("50 %", `World.BelongsTo`); visible glyphs match
+  the harness-computed values; pixel diff @0049 = 295 px in exactly the readout digits (panel
+  noise floor 0 px).
+- **#11 walled-in pair**: enclosed carrier on an island beyond all watchdog rungs, saved mid-dig
+  so the post-load `BeginConstruction` trigger fires → branch raises `settlerWalledIn` (event page
+  + arrows, probe-verified, island state byte-identical between builds), base stays silent; pixel
+  diff @0049 = 67,463 px (63,399 px event panel + 4,064 px arrows, floors 0/2,000 px).
+
+Two honest anomalies were root-caused before any image shipped (the anchor values would have been
+wrong otherwise): (1) **dll contamination** — the harness's base-dll copy dir sat inside the
+project dir, so `dotnet build` silently resolved the BASE dll into the "branch" harness bin; fixed
+with a separate `cs-harness-base` project + `Assembly.Location` proof in every log; (2) a
+**save-carried strength cache** — `Snapshot` serializes private fields, so a pre-save
+`CombatStrength` call wrote the branch's cached value into the save; fixed by re-stepping the world
+after load before reading. Both builds' values are now computed by their own dlls, proven by
+location logs.
+
+Three delegates hit their step limits across the research/execution chain — each stopped honestly
+(no fabricated evidence, no partial uploads) and the next resumed from the on-disk state; the
+orchestrator finished the tail directly (4 uploads — HTTP 201, the earlier "unparseable response"
+was just this endpoint's minimal `{"url":…}` JSON — plus the comment PATCH). PR #64 comment
+`7460132027` edited in place (8 embedded images total), read back byte-identical modulo newline
+normalization, all assets anonymously `200 image/png` with md5-identical served bytes. Upstream
+body file gained the two before/after tables (placeholders — the human attaches the PNGs in the
+browser, per the fork-URL ban); Desktop staged with 7 named PNGs + the refreshed body.
