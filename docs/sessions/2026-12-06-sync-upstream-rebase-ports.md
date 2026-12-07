@@ -151,3 +151,22 @@ was just this endpoint's minimal `{"url":…}` JSON — plus the comment PATCH).
 normalization, all assets anonymously `200 image/png` with md5-identical served bytes. Upstream
 body file gained the two before/after tables (placeholders — the human attaches the PNGs in the
 browser, per the fork-URL ban); Desktop staged with 7 named PNGs + the refreshed body.
+
+## Addendum 3 — Polish text fix from the user's review of the evidence (Dec 7)
+
+The user spotted a broken Polish string in the walled-in "after" PNG:
+`Jeden z twoich ludzi zamuroowano (nie znaleziono wolnego pola).` — a typo (`zamuroowano`), an
+impersonal verb form that cannot take `Jeden z …` as its subject, and lowercase `twoich` against
+the section's own convention (the sibling `buildingLost`/`buildingDestroyed` texts use
+capitalized `Twoich`). Fixed to
+`Jeden z Twoich ludzi został zamurowany (nie znaleziono wolnego pola).` — one line in
+`data/lang/pl.json`, applied on both branches, full suites green per branch (fork `ba097b0`
+742/742; port `f6b6046` 716/716 — the port commit deliberately carries no bare `(#11)` subject,
+which would autolink to an unrelated upstream item). Both pushed: PR #64 `c7a3125..ba097b0` and
+upstream PR #34 `47f833e..f6b6046` (the port branch push is the sanctioned way to amend an open
+upstream PR). The "after" evidence was re-captured on the fixed build and re-proven: pixel diff
+vs the pre-fix frame confined to the event-text block (8,358 px — the sentence re-wraps every
+line) plus the arrow-animation floor (2,211 px), event re-fired identically. Comment
+`7460132027` updated (new asset URL, `ba097b0` caption, re-capture note); Desktop PNG refreshed.
+Kept `ludzi` (mirrors the de/en "deiner Leute"/"your people" phrasing); the game-vocabulary
+alternative `Twoich osadników` was offered and not requested.
