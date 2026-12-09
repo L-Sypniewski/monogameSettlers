@@ -34,7 +34,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 11.0.x
       - uses: oven-sh/setup-bun@v2
       - name: Skills lock
         run: bun run scripts/check-skills-lock.ts
@@ -57,7 +57,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 11.0.x
       - name: Checksums
         shell: bash
         env:
@@ -115,7 +115,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 11.0.x
       - name: Version
         id: version
         run: echo "version=$(dotnet msbuild src/Homestead.Client/Homestead.Client.csproj -restore -t:MinVer -getProperty:MinVerVersion -p:Configuration=Release)" >> "$GITHUB_OUTPUT"

@@ -1,6 +1,6 @@
 # Devcontainer
 
-Ubuntu 24.04 with [mise](https://mise.jdx.dev) (versions in `.mise.toml`: .NET 9, Node 24, bun), `gh`, Claude Code and opencode (installed on create).
+Ubuntu 24.04 with [mise](https://mise.jdx.dev) (versions in `.mise.toml`: .NET 11, Node 24, bun), `gh`, Claude Code and opencode (installed on create).
 It builds and tests the simulation headless; running the game needs a desktop and an installation of The Settlers III, so do that on the host.
 On the host, `mise install` gives the same toolchain.
 
